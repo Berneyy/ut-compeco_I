@@ -120,6 +120,26 @@ simulate <- function(days, N0, Ni, y, c, a) {
     return (list(population=pop, statistics=stats))
 }
 
+# function collecting statistics about a run
+# input : statistics: a per-run summary derived from sim_run$statistics
+# output: data fram containing: peak_concurrent_infected, total_ever_infected, extinction_day
+summarize_run <- function(statistics) {
+    infected <- statistics[, "infected"]
+    susceptible <- statistics[, "susceptible"]
+    extinction_rows <- which(infected == 0)
+
+    data.frame(
+        peak_concurrent_infected = max(infected),
+        total_ever_infected = infected[1] + sum(pmax(0, -diff(susceptible))),
+        extinct = length(extinction_rows) > 0,
+        extinction_day = if (length(extinction_rows)) {
+            unname(statistics[extinction_rows[1], "day"])
+        } else {
+            NA_integer_
+        }
+    )
+}
+
 # function to plot the change over time in a population in a statistics object
 # input : outname: name of resulting pdf to save
 #      statistics: non-empty statistics object with at least two columns. First column is always on the x-axis
@@ -161,6 +181,91 @@ plot_statistics <- function(outname, statistics) {
     invisible(dev.off)
 }
 
+# function to plot the metrics against the parameter change
+# input :   outname: name of resulting pdf to save
+#              data: The dataframe containing the metrics
+#         parameter: The parameter to map against
+#     [description]: The parameters description (defaults to empty)
+# [legend_position]: Position of the legend (defaults to topright)
+# output: 
+plot_metrics <- function(outname, data, parameter, description="", legend_position="topright") {
+    pdf(paste0(outname, ".pdf"))
+    par(mar = c(5,4,4,5) + 0.1)
+    on.exit(dev.off())
+
+    colors <- c("blue", "red", "green")
+
+    x <- data[[parameter]]
+    peak <- data[["peak_concurrent_infected"]]
+    total <- data[["total_ever_infected"]]
+    extinction <- data[["extinction_day"]]
+
+    # Left axis: infection measures
+    left_y <- c(peak, total)
+    left_ylim <- range(left_y, na.rm = TRUE)
+    if (left_ylim[1] > 0) left_ylim[1] <- 0
+
+    plot(
+         x = x,
+         y = peak,
+         xlab = paste(description, parameter),
+         ylab = "individuals",
+         ylim = left_ylim,
+         type="l",
+         lwd=2,
+         col=colors[1]
+    )
+    lines(
+        x = x,
+        y = total,
+        lwd = 2,
+        col = colors[2]
+    )
+
+    # Right axis: extinction day
+    right_ylim <- range(extinction, na.rm = TRUE)
+    if (!all(is.finite(right_ylim))) right_ylim <- c(0, 1)
+    if (right_ylim[1] == right_ylim[2]) right_ylim <- right_ylim + c(-0.5, 0.5)
+
+    valid_days <- extinction[is.finite(extinction)]
+
+    if (length(valid_days)) {
+        day_min <- floor(min(valid_days))
+        day_max <- ceiling(max(valid_days))
+
+        # Give the axis a nonzero range if all observed days are the same.
+        if (day_min == day_max) {
+            day_min <- day_min - 1
+            day_max <- day_max + 1
+        }
+
+        par(new = TRUE)
+        plot(
+            x, extinction,
+            type = "l",
+            lwd = 2,
+            col = colors[3],
+            axes = FALSE,
+            xlab = "",
+            ylab = "",
+            ylim = c(day_min, day_max)
+        )
+
+        axis(4, at = seq(day_min, day_max, by = 1))
+        mtext("Extinction day", side = 4, line = 3)
+    }
+
+    legend(legend_position,
+           legend = c("Peak concurrent infected individuals",
+                    "Total ever infected",
+                    "Extinction day"),
+           col = colors,
+           lty = 1,
+           lwd = 2,
+           bg = "white"
+    )
+}
+
 # ----- Perform simulation and gather statistics ----- 
 
 
@@ -189,43 +294,56 @@ con_stats <- matrix(data=1:days,
                     ncol=1,
                     dimnames=list(NULL, "day")
                    )
+trans_summary <- data.frame()
+rec_summary <- data.frame()
+con_summary <- data.frame()
+
 # run loop for all three parameters
-for (a in 0:10) {
-    cat("run simulation over parameter range of transmissability a with a:",a*0.1,"\n")
+for (x in 0:10) {
+    cat("run simulation over parameter range of transmissability a with a:",x*0.1,"\n")
     sim_run <- simulate(days=days,
                         N0=N0,
                         Ni=Ni,
                         y=0.1,
                         c=5, 
-                        a=(a * 0.1)
+                        a=(x * 0.1)
                        )
     # collect infected population over n days
+    run_summary <- summarize_run(sim_run$statistics)
+    run_summary$a <- x * 0.1
+    trans_summary <- rbind(trans_summary, run_summary)
     trans_stats <- cbind(trans_stats, sim_run$statistics[, "infected"])
-    colnames(trans_stats)[ncol(trans_stats)] <- paste0("a=", a * 0.1)
+    colnames(trans_stats)[ncol(trans_stats)] <- paste0("a=", x * 0.1)
 
-    cat("run simulation over parameter range of recovery y with y:",y*0.1,"\n")
+    cat("run simulation over parameter range of recovery y with y:",x*0.1,"\n")
     sim_run <- simulate(days=days,
                         N0=N0,
                         Ni=Ni,
-                        y=(y * 0.1),
+                        y=(x * 0.1),
                         c=5, 
                         a=0.1
                        )
     # collect infected population over n days
+    run_summary <- summarize_run(sim_run$statistics)
+    run_summary$y <- x * 0.1
+    rec_summary <- rbind(rec_summary, run_summary)
     rec_stats <- cbind(rec_stats, sim_run$statistics[, "infected"])
-    colnames(rec_stats)[ncol(rec_stats)] <- paste0("y=", y * 0.1)
+    colnames(rec_stats)[ncol(rec_stats)] <- paste0("y=", x * 0.1)
 
-    cat("run simulation for contacts in range 0 to 50 (steps of 5) with c:",c*5,"\n")
+    cat("run simulation for contacts in range 0 to 50 (steps of 5) with c:",x*5,"\n")
     sim_run <- simulate(days=days,
                         N0=N0,
                         Ni=Ni,
                         y=0.1,
-                        c=c*5, 
+                        c=(x * 5), 
                         a=0.1
                        )
     # collect infected population over n days
+    run_summary <- summarize_run(sim_run$statistics)
+    run_summary$c <- x * 0.1
+    con_summary <- rbind(con_summary, run_summary)
     con_stats <- cbind(con_stats, sim_run$statistics[, "infected"])
-    colnames(con_stats)[ncol(con_stats)] <- paste0("c=", c * 5)
+    colnames(con_stats)[ncol(con_stats)] <- paste0("c=", x * 5)
 }
 # plot infected pop progression over a parameter space for transmissability
 plot_statistics("results/transmissability_plot", trans_stats)
@@ -234,3 +352,7 @@ plot_statistics("results/recovery_plot", rec_stats)
 # plot infected pop progression over a parameter space for contacts
 plot_statistics("results/contact_plot", con_stats)
 
+# plot metrics
+plot_metrics("results/vary_a", trans_summary, "a", "probability of infection on contact", "bottomright")
+plot_metrics("results/vary_y", rec_summary, "y", "probability of recovery")
+plot_metrics("results/vary_c", con_summary, "c", "number of 'potentially infectious contacts' per day", "bottomright")
