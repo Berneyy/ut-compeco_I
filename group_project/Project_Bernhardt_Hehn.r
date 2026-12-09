@@ -181,6 +181,10 @@ plot_statistics <- function(outname, statistics) {
     invisible(dev.off)
 }
 
+rzero <- function(c, a, y) {
+    (c * a * (1-y)) / y
+}
+
 # function to plot the metrics against the parameter change
 # input :   outname: name of resulting pdf to save
 #              data: The dataframe containing the metrics
@@ -242,7 +246,7 @@ plot_metrics <- function(outname, data, parameter, description="", legend_positi
         par(new = TRUE)
         plot(
             x, extinction,
-            type = "l",
+            type = "b",
             lwd = 2,
             col = colors[3],
             axes = FALSE,
@@ -271,8 +275,11 @@ plot_metrics <- function(outname, data, parameter, description="", legend_positi
 
 # study dynamics for a, y and c
 #simulate(days, N0, Ni, y, c, a)
-days <- 60
-N0   <- 10000
+# days <- 60
+# N0   <- 10000
+# Ni   <- N0*0.01
+days <- 10
+N0   <- 500
 Ni   <- N0*0.01
 
 # ------------------------------ #
@@ -297,6 +304,7 @@ con_stats <- matrix(data=1:days,
 trans_summary <- data.frame()
 rec_summary <- data.frame()
 con_summary <- data.frame()
+rzero_summary <- data.frame()
 
 # run loop for all three parameters
 for (x in 0:10) {
@@ -314,6 +322,10 @@ for (x in 0:10) {
     trans_summary <- rbind(trans_summary, run_summary)
     trans_stats <- cbind(trans_stats, sim_run$statistics[, "infected"])
     colnames(trans_stats)[ncol(trans_stats)] <- paste0("a=", x * 0.1)
+    rzero_summary <- rbind(rzero_summary, data.frame("rzero" = rzero(c=5, a=(x * 0.1), y=0.1),
+                                                     "peak" = trans_summary[["peak_concurrent_infected"]][length(trans_summary[["peak_concurrent_infected"]])],
+                                                     "total" = trans_summary[["total_ever_infected"]][length(trans_summary[["total_ever_infected"]])],
+                                                     "extinction" = trans_summary[["extinction_day"]][length(trans_summary[["extinction_day"]])]))
 
     cat("run simulation over parameter range of recovery y with y:",x*0.1,"\n")
     sim_run <- simulate(days=days,
@@ -330,6 +342,11 @@ for (x in 0:10) {
     rec_stats <- cbind(rec_stats, sim_run$statistics[, "infected"])
     colnames(rec_stats)[ncol(rec_stats)] <- paste0("y=", x * 0.1)
 
+    rzero_summary <- rbind(rzero_summary, data.frame("rzero" = rzero(c=5, a=0.1, y=(x * 0.1)),
+                                                     "peak" = rec_summary[["peak_concurrent_infected"]][length(rec_summary[["peak_concurrent_infected"]])],
+                                                     "total" = rec_summary[["total_ever_infected"]][length(rec_summary[["total_ever_infected"]])],
+                                                     "extinction" = rec_summary[["extinction_day"]][length(rec_summary[["extinction_day"]])]))
+
     cat("run simulation for contacts in range 0 to 50 (steps of 5) with c:",x*5,"\n")
     sim_run <- simulate(days=days,
                         N0=N0,
@@ -344,6 +361,11 @@ for (x in 0:10) {
     con_summary <- rbind(con_summary, run_summary)
     con_stats <- cbind(con_stats, sim_run$statistics[, "infected"])
     colnames(con_stats)[ncol(con_stats)] <- paste0("c=", x * 5)
+
+    rzero_summary <- rbind(rzero_summary, data.frame("rzero" = rzero(c=(x * 5), a=0.1, y=0.1),
+                                                     "peak" = con_summary[["peak_concurrent_infected"]][length(con_summary[["peak_concurrent_infected"]])],
+                                                     "total" = con_summary[["total_ever_infected"]][length(con_summary[["total_ever_infected"]])],
+                                                     "extinction" = con_summary[["extinction_day"]][length(con_summary[["extinction_day"]])]))
 }
 # plot infected pop progression over a parameter space for transmissability
 plot_statistics("results/transmissability_plot", trans_stats)
@@ -356,3 +378,26 @@ plot_statistics("results/contact_plot", con_stats)
 plot_metrics("results/vary_a", trans_summary, "a", "probability of infection on contact", "bottomright")
 plot_metrics("results/vary_y", rec_summary, "y", "probability of recovery")
 plot_metrics("results/vary_c", con_summary, "c", "number of 'potentially infectious contacts' per day", "bottomright")
+
+print(rzero_summary)
+
+pdf("results/scatterplot.pdf")
+plot(
+    x = rzero_summary[["rzero"]],
+    y = rzero_summary[["peak"]],
+    log = "xy"
+)
+points(
+    x = rzero_summary[["rzero"]],
+    y = rzero_summary[["total"]],
+    col = "green"
+)
+points(
+    x = rzero_summary[["rzero"]],
+    y = rzero_summary[["extinction"]],
+    col = "red"
+)
+abline(
+    v = 1
+)
+invisible(dev.off())
