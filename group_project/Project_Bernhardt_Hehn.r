@@ -268,12 +268,15 @@ plot_metrics <- function(outname, data, parameter, description="", legend_positi
 
 # ----- Perform simulation and gather statistics ----- 
 
-
 # study dynamics for a, y and c
 #simulate(days, N0, Ni, y, c, a)
 days <- 60
 N0   <- 10000
 Ni   <- N0*0.01
+
+# set range for iteration
+rosabluemchen <- 9
+set_range <- seq(from=0, to=1, length.out=rosabluemchen)
 
 # ------------------------------ #
 # check dynamics for alpha of 0-1, Set N0=10.000, Ni=100, y=0.1, c=5
@@ -299,51 +302,51 @@ rec_summary <- data.frame()
 con_summary <- data.frame()
 
 # run loop for all three parameters
-for (x in 0:10) {
-    cat("run simulation over parameter range of transmissability a with a:",x*0.1,"\n")
+for (x in set_range) {
+    cat("run simulation over parameter range of transmissability a with a:",x,"\n")
     sim_run <- simulate(days=days,
                         N0=N0,
                         Ni=Ni,
                         y=0.1,
                         c=5, 
-                        a=(x * 0.1)
+                        a=x
                        )
     # collect infected population over n days
     run_summary <- summarize_run(sim_run$statistics)
-    run_summary$a <- x * 0.1
+    run_summary$a <- x
     trans_summary <- rbind(trans_summary, run_summary)
     trans_stats <- cbind(trans_stats, sim_run$statistics[, "infected"])
-    colnames(trans_stats)[ncol(trans_stats)] <- paste0("a=", x * 0.1)
+    colnames(trans_stats)[ncol(trans_stats)] <- paste0("a=", x)
 
-    cat("run simulation over parameter range of recovery y with y:",x*0.1,"\n")
+    cat("run simulation over parameter range of recovery y with y:",x,"\n")
     sim_run <- simulate(days=days,
                         N0=N0,
                         Ni=Ni,
-                        y=(x * 0.1),
+                        y=x,
                         c=5, 
                         a=0.1
                        )
     # collect infected population over n days
     run_summary <- summarize_run(sim_run$statistics)
-    run_summary$y <- x * 0.1
+    run_summary$y <- x
     rec_summary <- rbind(rec_summary, run_summary)
     rec_stats <- cbind(rec_stats, sim_run$statistics[, "infected"])
-    colnames(rec_stats)[ncol(rec_stats)] <- paste0("y=", x * 0.1)
+    colnames(rec_stats)[ncol(rec_stats)] <- paste0("y=", x)
 
-    cat("run simulation for contacts in range 0 to 50 (steps of 5) with c:",x*5,"\n")
+    cat("run simulation for contacts in range 0 to 50 (steps of 5) with c:",x*(rosabluemchen-1)*5,"\n")
     sim_run <- simulate(days=days,
                         N0=N0,
                         Ni=Ni,
                         y=0.1,
-                        c=(x * 5), 
+                        c=(x * rosabluemchen * 5), 
                         a=0.1
                        )
     # collect infected population over n days
     run_summary <- summarize_run(sim_run$statistics)
-    run_summary$c <- x * 0.1
+    run_summary$c <- x * rosabluemchen * 5
     con_summary <- rbind(con_summary, run_summary)
     con_stats <- cbind(con_stats, sim_run$statistics[, "infected"])
-    colnames(con_stats)[ncol(con_stats)] <- paste0("c=", x * 5)
+    colnames(con_stats)[ncol(con_stats)] <- paste0("c=", x * rosabluemchen * 5)
 }
 # plot infected pop progression over a parameter space for transmissability
 plot_statistics("results/transmissability_plot", trans_stats)
